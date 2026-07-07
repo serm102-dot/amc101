@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>เกม AR เลือกเสียงคำอ่านภาษาอังกฤษ</title>
+    
+    <!-- ฟอนต์ Kanit จาก Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;700&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS สำหรับดีไซน์ที่หรูหราและรวดเร็ว -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- โหลด MediaPipe Hands และ Camera Utils จาก CDN jsdelivr -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Kanit', 'sans-serif'],
+                    },
+                    colors: {
+                        skyTop: '#87CEEB',
+                        skyBottom: '#E0F7FA',
+                        grassDark: '#2E7D32',
+                        grassLight: '#4CAF50',
+                        wood: '#8D6E63',
+                        woodDark: '#5D4037',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* CSS เพิ่มเติมสำหรับเอฟเฟกต์เฉพาะตัว */
+        body {
+            font-family: 'Kanit', sans-serif;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #87CEEB, #E0F7FA);
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* ใช้ clamp() ปรับขนาดตามหน้าจอให้แสดงผลใหญ่สวยงามบนโปรเจกเตอร์หน้าห้องเรียน */
+        .title-text { font-size: clamp(2rem, 5vw, 3.8rem); font-weight: 700; }
+        .word-text { font-size: clamp(3.5rem, 10vw, 8rem); font-weight: 700; }
+        .choice-text { font-size: clamp(1.5rem, 4vw, 3rem); font-weight: 700; }
+        .ui-text { font-size: clamp(1.2rem, 3vw, 2.2rem); }
+
+        .breathe-btn {
+            animation: breathe 2s infinite ease-in-out;
+        }
+
+        @keyframes breathe {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+
+        /* อนิเมชั่นสำหรับการทุบและเปลี่ยนการ์ดคำถาม */
+        .whack-effect {
+            animation: whack 0.3s ease-out;
+        }
+
+        @keyframes whack {
+            0% { transform: scale(1); }
+            50% { transform: scale(0.85) rotate(-5deg); filter: brightness(1.2); }
+            100% { transform: scale(1); }
+        }
+
+        .floating-score {
+            position: absolute;
+            font-weight: 700;
+            font-size: clamp(2.5rem, 6vw, 4.5rem);
+            pointer-events: none;
+            z-index: 200;
+            animation: floatUp 1.2s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards;
+            text-shadow: 2px 2px 0px rgba(0,0,0,0.2);
+        }
+
+        @keyframes floatUp {
+            0% { transform: translateY(0) scale(0.5); opacity: 0; }
+            20% { transform: translateY(-20px) scale(1.2); opacity: 1; }
+            100% { transform: translateY(-100px) scale(1); opacity: 0; }
+        }
+
+        /* ตกแต่งหลุมและตัวการ์ตูนโผล่ขึ้นมา */
+        .target-hole {
+            background: radial-gradient(circle, #3e2723 60%, #1a0c00 100%);
+            box-shadow: inset 0 8px 15px rgba(0,0,0,0.6);
+        }
+
+        .bunny-character {
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transform: translateY(100%); /* ซ่อนตัวอยู่ด้านล่าง */
+        }
+
+        .bunny-character.active {
+            transform: translateY(0); /* โผล่ขึ้นมา */
+        }
+    </style>
+</head>
+<body class="w-screen h-screen flex justify-center items-center relative">
+
+    <!-- องค์ประกอบพื้นหลังสนามหญ้าการ์ตูน -->
+    <div class="absolute inset-0 z-0 pointer-events-none">
+        <!-- ท้องฟ้าและก้อนเมฆลอย -->
+        <div class="absolute top-[10%] left-[10%] w-48 h-16 bg-white rounded-full opacity-80 blur-[1px] animate-pulse"></div>
+        <div class="absolute top-[25%] right-[15%] w-64 h-20 bg-white rounded-full opacity-70 blur-[1px]"></div>
+        <div class="absolute top-[8%] right-[40%] w-36 h-12 bg-white rounded-full opacity-90 blur-[1px]"></div>
+        
+        <!-- พระอาทิตย์ดวงโต -->
+        <div class="absolute top-5 right-5 w-24 h-24 md:w-32 md:h-32 bg-yellow-400 rounded-full shadow-[0_0_40px_#fbc02d] animate-spin-slow"></div>
+        
+        <!-- เนินเขาหญ้าสีเขียวด้านล่าง -->
+        <div class="absolute bottom-0 w-full h-[35vh] bg-gradient-to-t from-emerald-800 to-emerald-500 rounded-t-[100px] border-t-8 border-emerald-900"></div>
+    </div>
+
+    <!-- UI หลัก และ กล้อง AR สำหรับการจัดวาง -->
+    <div class="absolute inset-0 z-10 pointer-events-none flex justify-center items-center">
+        <!-- วิดีโอกล้องเบลอหลังจางๆ เพื่อเพิ่มความลื่นไหลในการแสดงผล และสร้างมิติเสมือนจริง -->
+        <video class="absolute inset-0 w-full h-full object-cover scale-x-[-1] opacity-25 pointer-events-none" id="webcam" autoplay playsinline></video>
+        <!-- Canvas วาดเอฟเฟกต์มือ ค้อนทุบ และจุดตรวจจับปลายนิ้ว -->
+        <canvas class="absolute inset-0 w-full h-full object-cover pointer-events-none z-20" id="ar-canvas"></canvas>
+    </div>
+
+    <!-- แจ้งเตือนเมื่อไม่พบมือบนหน้าจอ -->
+    <div id="hand-warning" class="absolute bottom-10 left-1/2 transform -translate-x-1/2 bg-yellow-500/90 border-4 border-yellow-700 text-yellow-950 font-bold px-8 py-3 rounded-full text-xl z-50 shadow-2xl hidden flex items-center gap-3">
+        <span>✋ ยกมือขึ้นให้กล้องเห็น เพื่อใช้ค้อนจับความเคลื่อนไหว!</span>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- 1. หน้าเริ่มเกม (Start Screen) -->
+    <!-- ========================================================= -->
+    <div id="start-screen" class="relative z-30 flex flex-col items-center justify-center p-6 w-full max-w-4xl text-center">
+        <!-- ป้ายไม้สามมิตินูน -->
+        <div class="bg-amber-800 border-8 border-amber-950 text-white rounded-3xl p-6 md:p-10 shadow-[0_15px_0_#5d4037,0_20px_30px_rgba(0,0,0,0.4)] transform -rotate-2 mb-8 select-none">
+            <h1 class="title-text text-amber-100 tracking-wide drop-shadow-[3px_3px_0_#3e2723]">
+                คำไหนอ่านถูก ตีเลย!
+            </h1>
+            <p class="text-xl md:text-2xl mt-2 text-yellow-200">เกมออกเสียงภาษาอังกฤษแบบจับความเคลื่อนไหว (AR)</p>
+        </div>
+
+        <!-- การ์ดวิธีการเล่น -->
+        <div class="bg-white/95 border-4 border-amber-900 rounded-3xl p-6 md:p-8 shadow-2xl max-w-2xl mb-10 w-full">
+            <h2 class="text-2xl font-bold text-amber-900 mb-4 border-b-4 border-amber-100 pb-2">🎯 วิธีการเรียนรู้และกติกา</h2>
+            <div class="space-y-4 text-left">
+                <div class="flex items-start gap-4">
+                    <span class="bg-amber-700 text-white w-8 h-8 rounded-full flex items-center justify-center font-bold shrink-0 mt-1">1</span>
+                    <p class="text-lg text-slate-700">ยกมือขึ้นเพื่อให้ระบบตรวจจับปลายนิ้วชี้ จะมี **ค้อนไม้อัจฉริยะ** โผล่ขึ้นมาตามมือคุณ</p>
+                </div>
+                <div class="flex items-start gap-4">
+                    <span class="bg-amber-700 text-white w-8 h-8 rounded-full flex items-center justify-center font-bold shrink-0 mt-1">2</span>
+                    <p class="text-lg text-slate-700">สังเกต **คำศัพท์ภาษาอังกฤษ** กลางหน้าจอ แล้วเลื่อนมือไปทุบกระต่ายฝั่งที่เขียน **คำอ่านภาษาไทย** ที่ถูกต้อง</p>
+                </div>
+                <div class="flex items-start gap-4">
+                    <span class="bg-amber-700 text-white w-8 h-8 rounded-full flex items-center justify-center font-bold shrink-0 mt-1">3</span>
+                    <p class="text-lg text-slate-700">มีโจทย์ทั้งหมด **10 ข้อ** / มีเวลาทำข้อละ **20 วินาที** (ตีถูก <span class="text-emerald-600 font-bold">+10 คะแนน</span> / ตีผิด <span class="text-rose-600 font-bold">-5 คะแนน</span>)</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ปุ่มเริ่มเกมเด้งดึ๋งดึงดูดสายตา -->
+        <button id="btn-start" class="breathe-btn px-12 py-5 bg-orange-500 hover:bg-orange-600 border-b-8 border-orange-800 text-white font-bold text-3xl md:text-4xl rounded-full shadow-[0_10px_20px_rgba(251,146,60,0.5)] transition duration-150 transform active:scale-95 active:border-b-2 mt-4">
+            เริ่มเล่นเกมเลย!
+        </button>
+
+        <!-- ตัวกระต่ายตกแต่งด้านข้าง -->
+        <div class="absolute -bottom-24 -left-10 w-44 h-44 opacity-90 hidden md:block select-none">
+            <svg viewBox="0 0 100 100" class="w-full h-full drop-shadow-lg">
+                <!-- หูยาว -->
+                <ellipse cx="40" cy="25" rx="7" ry="20" fill="#ECEFF1" transform="rotate(-15 40 25)" />
+                <ellipse cx="40" cy="25" rx="4" ry="15" fill="#FF8A80" transform="rotate(-15 40 25)" />
+                <ellipse cx="60" cy="25" rx="7" ry="20" fill="#ECEFF1" transform="rotate(15 60 25)" />
+                <ellipse cx="60" cy="25" rx="4" ry="15" fill="#FF8A80" transform="rotate(15 60 25)" />
+                <!-- หัว -->
+                <circle cx="50" cy="55" r="22" fill="#ECEFF1" />
+                <!-- ตาโต -->
+                <circle cx="42" cy="50" r="4" fill="#37474F" />
+                <circle cx="41" cy="49" r="1.5" fill="white" />
+                <circle cx="58" cy="50" r="4" fill="#37474F" />
+                <circle cx="57" cy="49" r="1.5" fill="white" />
+                <!-- จมูกและแก้มชมพู -->
+                <polygon points="50,56 47,53 53,53" fill="#FF8A80" />
+                <circle cx="36" cy="58" r="3" fill="#FF8A80" opacity="0.6" />
+                <circle cx="64" cy="58" r="3" fill="#FF8A80" opacity="0.6" />
+                <!-- ฟันหน้าคู่กระต่าย -->
+                <rect x="47" y="61" width="3" height="4" fill="white" stroke="#CFD8DC" />
+                <rect x="50" y="61" width="3" height="4" fill="white" stroke="#CFD8DC" />
+            </svg>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- 2. หน้าเล่นเกม (Gameplay Screen) -->
+    <!-- ========================================================= -->
+    <div id="game-screen" class="absolute inset-0 z-20 flex flex-col justify-between p-6 hidden">
+        <!-- แถบด้านบน: ป้ายคะแนน และ ป้ายเวลา -->
+        <div class="flex justify-between items-center w-full max-w-6xl mx-auto mt-2">
+            <!-- ป้ายเวลา (ซ้าย) -->
+            <div id="timer-box" class="bg-amber-800 border-4 border-amber-950 text-white rounded-2xl px-6 py-3 shadow-[0_6px_0_#5d4037] flex items-center gap-3">
+                <span class="text-3xl">⏱️</span>
+                <span id="timer-val" class="ui-text font-bold">20s</span>
+            </div>
+
+            <!-- ความก้าวหน้าข้อสอบ (กลาง) -->
+            <div class="bg-white/90 border-2 border-emerald-800 rounded-full px-6 py-1.5 shadow-md">
+                <span id="question-progress" class="text-xl font-bold text-emerald-800">ข้อที่ 1/10</span>
+            </div>
+
+            <!-- ป้ายคะแนนถ้วยรางวัล (ขวา) -->
+            <div class="bg-amber-800 border-4 border-amber-950 text-white rounded-2xl px-6 py-3 shadow-[0_6px_0_#5d4037] flex items-center gap-3">
+                <span class="text-3xl text-yellow-400">🏆</span>
+                <span id="score-val" class="ui-text font-bold">0</span>
+            </div>
+        </div>
+
+        <!-- บอร์ดคำถามภาษาอังกฤษหลักตรงกลาง -->
+        <div class="w-full max-w-4xl mx-auto flex flex-col items-center justify-center my-auto relative">
+            <div class="bg-amber-900/90 border-8 border-amber-950 text-white px-12 py-8 rounded-3xl shadow-[0_12px_20px_rgba(0,0,0,0.3)] text-center relative max-w-2xl w-full">
+                <p class="text-yellow-400 text-lg uppercase tracking-widest font-bold">ออกเสียงคำศัพท์นี้อย่างไร?</p>
+                <!-- คำศัพท์ภาษาอังกฤษหลักใหญ่ชัด -->
+                <h2 id="english-word" class="word-text tracking-wide font-extrabold text-white mt-1 drop-shadow-[5px_5px_0_rgba(0,0,0,0.5)]">
+                    CAT
+                </h2>
+                <!-- โซ่แขวนเก๋ๆ -->
+                <div class="absolute -top-6 left-1/4 w-3 h-8 bg-zinc-600 rounded"></div>
+                <div class="absolute -top-6 right-1/4 w-3 h-8 bg-zinc-600 rounded"></div>
+            </div>
+        </div>
+
+        <!-- พื้นที่ตัวเลือกคำตอบ 2 ฝั่ง (ซ้าย-ขวา) -->
+        <div class="grid grid-cols-2 gap-10 w-full max-w-6xl mx-auto mb-12 relative z-30">
+            <!-- ฝั่งซ้าย (ตัวเลือกที่ 1) -->
+            <div id="choice-left" class="flex flex-col items-center cursor-pointer group select-none">
+                <div class="target-hole w-40 h-16 md:w-56 md:h-24 rounded-full relative flex items-center justify-center">
+                    <!-- กระต่ายถือป้ายโผล่ขึ้นมา -->
+                    <div id="bunny-left" class="bunny-character absolute bottom-2 w-32 h-32 md:w-44 md:h-44 flex flex-col items-center justify-end">
+                        <!-- ตัวกระต่าย SVG -->
+                        <svg viewBox="0 0 100 100" class="w-16 h-16 md:w-24 md:h-24 drop-shadow-md select-none pointer-events-none">
+                            <ellipse cx="40" cy="25" rx="7" ry="20" fill="#FFFFFF" transform="rotate(-15 40 25)" />
+                            <ellipse cx="60" cy="25" rx="7" ry="20" fill="#FFFFFF" transform="rotate(15 60 25)" />
+                            <circle cx="50" cy="55" r="22" fill="#FFFFFF" />
+                            <circle cx="42" cy="50" r="3" fill="#37474F" />
+                            <circle cx="58" cy="50" r="3" fill="#37474F" />
+                            <polygon points="50,56 47,53 53,53" fill="#FF8A80" />
+                            <rect x="47" y="61" width="3" height="4" fill="white" stroke="#CFD8DC" />
+                            <rect x="50" y="61" width="3" height="4" fill="white" stroke="#CFD8DC" />
+                        </svg>
+                        <!-- ป้ายไม้บอกคำอ่านภาษาไทยขนาดใหญ่เป็นมิตรแก่สายตา -->
+                        <div id="text-left-container" class="bg-yellow-100 border-4 border-amber-900 text-amber-950 font-bold px-6 py-2 rounded-2xl shadow-[0_4px_0_#5d4037] text-center w-full mt-2 group-hover:scale-105 transition transform duration-150">
+                            <span id="text-left" class="choice-text text-amber-900">แคท</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ฝั่งขวา (ตัวเลือกที่ 2) -->
+            <div id="choice-right" class="flex flex-col items-center cursor-pointer group select-none">
+                <div class="target-hole w-40 h-16 md:w-56 md:h-24 rounded-full relative flex items-center justify-center">
+                    <!-- กระต่ายถือป้ายโผล่ขึ้นมา -->
+                    <div id="bunny-right" class="bunny-character absolute bottom-2 w-32 h-32 md:w-44 md:h-44 flex flex-col items-center justify-end">
+                        <!-- ตัวกระต่าย SVG -->
+                        <svg viewBox="0 0 100 100" class="w-16 h-16 md:w-24 md:h-24 drop-shadow-md select-none pointer-events-none">
+                            <ellipse cx="40" cy="25" rx="7" ry="20" fill="#F5F5F5" transform="rotate(-15 40 25)" />
+                            <ellipse cx="60" cy="25" rx="7" ry="20" fill="#F5F5F5" transform="rotate(15 60 25)" />
+                            <circle cx="50" cy="55" r="22" fill="#F5F5F5" />
+                            <circle cx="42" cy="50" r="3" fill="#37474F" />
+                            <circle cx="58" cy="50" r="3" fill="#37474F" />
+                            <polygon points="50,56 47,53 53,53" fill="#FF8A80" />
+                            <rect x="47" y="61" width="3" height="4" fill="white" stroke="#CFD8DC" />
+                            <rect x="50" y="61" width="3" height="4" fill="white" stroke="#CFD8DC" />
+                        </svg>
+                        <!-- ป้ายไม้บอกคำอ่านภาษาไทยขนาดใหญ่เป็นมิตรแก่สายตา -->
+                        <div id="text-right-container" class="bg-yellow-100 border-4 border-amber-900 text-amber-950 font-bold px-6 py-2 rounded-2xl shadow-[0_4px_0_#5d4037] text-center w-full mt-2 group-hover:scale-105 transition transform duration-150">
+                            <span id="text-right" class="choice-text text-amber-900">คาร์</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- 3. หน้าจบเกม (Game Over Screen) -->
+    <!-- ========================================================= -->
+    <div id="end-screen" class="relative z-30 flex flex-col items-center justify-center p-6 w-full max-w-4xl text-center hidden">
+        <!-- ป้ายไม้สรุปผล -->
+        <div class="bg-amber-800 border-8 border-amber-950 text-white rounded-3xl p-6 md:p-10 shadow-[0_15px_0_#5d4037,0_20px_30px_rgba(0,0,0,0.4)] transform -rotate-1 mb-8">
+            <h1 class="title-text text-amber-100 tracking-wide drop-shadow-[3px_3px_0_#3e2723]">
+                หมดเวลาความสนุกแล้ว!
+            </h1>
+            <p class="text-xl md:text-2xl mt-2 text-yellow-200" id="congrats-title">สุดยอดไปเลยคนเก่ง!</p>
+        </div>
+
+        <!-- การ์ดสรุปคะแนนอย่างละเอียด -->
+        <div class="bg-white/95 border-4 border-amber-900 rounded-3xl p-8 shadow-2xl max-w-xl mb-10 w-full flex flex-col items-center">
+            <p class="text-lg text-slate-500 uppercase tracking-wider font-bold">คะแนนรวมสะสมทั้งหมด</p>
+            <div id="end-score-val" class="text-8xl md:text-9xl font-extrabold text-amber-700 my-4 drop-shadow-md">
+                100
+            </div>
+
+            <!-- ตารางสรุปย่อย -->
+            <div class="w-full border-t-2 border-dashed border-amber-200 pt-6 mt-2 space-y-4 text-left">
+                <div class="flex justify-between items-center text-xl">
+                    <span class="text-emerald-700 font-bold flex items-center gap-2">🟢 ตอบถูกต้อง:</span>
+                    <span id="end-correct-count" class="font-extrabold text-emerald-800 text-2xl">10 ครั้ง</span>
+                </div>
+                <div class="flex justify-between items-center text-xl">
+                    <span class="text-rose-700 font-bold flex items-center gap-2">🔴 ตอบผิดพลาด:</span>
+                    <span id="end-wrong-count" class="font-extrabold text-rose-800 text-2xl">0 ครั้ง</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ปุ่มเล่นอีกรอบและปุ่มกลับหน้าแรก -->
+        <button id="btn-restart" class="breathe-btn px-12 py-5 bg-emerald-500 hover:bg-emerald-600 border-b-8 border-emerald-800 text-white font-bold text-3xl md:text-4xl rounded-full shadow-[0_10px_20px_rgba(16,185,129,0.5)] transition duration-150 transform active:scale-95 active:border-b-2">
+            เล่นอีกครั้ง 🔄
+        </button>
+    </div>
+
+    <!-- แม่แบบรูปภาพค้อน SVG สำหรับวาดลง Canvas เมื่อตรวจพบมือ -->
+    <svg style="display:none;">
+        <symbol id="hammer-svg" viewBox="0 0 100 100">
+            <!-- หัวค้อน -->
+            <rect x="15" y="10" width="70" height="40" rx="10" fill="#8D6E63" stroke="#5D4037" stroke-width="4" />
+            <rect x="25" y="15" width="50" height="30" rx="5" fill="#A1887F" />
+            <!-- ด้ามค้อน -->
+            <rect x="44" y="50" width="12" height="45" rx="4" fill="#E0F7FA" stroke="#006064" stroke-width="3" />
+            <rect x="46" y="55" width="8" height="35" rx="2" fill="#26C6DA" />
+        </svg>
+    </svg>
+
+    <!-- ========================================================= -->
+    <!-- ลอจิกส่วนการควบคุมเกมด้วยเสียงและกล้องอัจฉริยะ (JavaScript) -->
+    <!-- ========================================================= -->
+    <script>
+        // คลังคำถามและตัวเลือก (สุ่มหยิบ 10 ข้อในแต่ละเกม)
+        const quizBank = [
+            { word: "CAT", correct: "แคท", wrong: "คาร์" },
+            { word: "DOG", correct: "ด็อก", wrong: "ดั๊ก" },
+            { word: "PIG", correct: "พิก", wrong: "เป็ด" },
+            { word: "SUN", correct: "ซัน", wrong: "ซอง" },
+            { word: "BOOK", correct: "บุ๊ก", wrong: "บาส" },
+            { word: "FISH", correct: "ฟิช", wrong: "ฟ็อก" },
+            { word: "MILK", correct: "มิลค์", wrong: "มิ้นต์" },
+            { word: "BIRD", correct: "เบิร์ด", wrong: "แบด" },
+            { word: "TREE", correct: "ทรี", wrong: "ทอย" },
+            { word: "WATER", correct: "วอเตอร์", wrong: "วินเทอร์" },
+            { word: "APPLE", correct: "แอปเปิ้ล", wrong: "แอฟริกา" },
+            { word: "BANANA", correct: "บานาน่า", wrong: "บารอน" },
+            { word: "RABBIT", correct: "แรบบิท", wrong: "โรบอท" },
+            { word: "CAR", correct: "คาร์", wrong: "แคร์" },
+            { word: "SCHOOL", correct: "สคูล", wrong: "ซู" },
+            { word: "PEN", correct: "เพน", wrong: "แพน" },
+            { word: "CUP", correct: "คัพ", wrong: "แคป" },
+            { word: "DUCK", correct: "ดั๊ก", wrong: "ด็อก" },
+            { word: "FROG", correct: "ฟร็อก", wrong: "ฟ็อกซ์" },
+            { word: "STAR", correct: "สตาร์", wrong: "สตรีท" }
+        ];
+
+        // ตัวแปรสถานะภายในเกม
+        let score = 0;
+        let questionIndex = 0;
+        let gameTimer = 20;
+        let activeQuestions = [];
+        let timerInterval = null;
+        let isAnswering = false;
+        let correctAnswersCount = 0;
+        let wrongAnswersCount = 0;
+        let currentCorrectSide = 'left'; // ระบุว่าคำตอบถูกอยู่ฝั่งไหน 'left' หรือ 'right'
+
+        // กล้องและอุปกรณ์เสริม MediaPipe
+        const videoElement = document.getElementById('webcam');
+        const canvasElement = document.getElementById('ar-canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const handWarning = document.getElementById('hand-warning');
+
+        // แหนบข้อมือและจุดกดของค้อน
+        let handsDetector;
+        let cameraStream;
+        let handsCooldown = 0; // ป้องกันการทุบซ้ำซ้อนอย่างรวดเร็ว
+
+        // ตรวจเช็คสถานะการกด (Fallback สำหรับเมาส์หรือทัชสกรีน)
+        document.getElementById('choice-left').addEventListener('mousedown', () => triggerFallbackChoice('left'));
+        document.getElementById('choice-right').addEventListener('mousedown', () => triggerFallbackChoice('right'));
+
+        // เสียงสังเคราะห์จาก Web Audio API
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            if (type === 'correct') {
+                // เอฟเฟกต์เสียง ติ๊ง-ตั๊ง สนุกสนาน
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5
+                osc.frequency.setValueAtTime(659.25, audioCtx.currentTime + 0.1); // E5
+                osc.frequency.setValueAtTime(783.99, audioCtx.currentTime + 0.2); // G5
+                osc.frequency.setValueAtTime(1046.50, audioCtx.currentTime + 0.3); // C6
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.5);
+            } else if (type === 'wrong') {
+                // เอฟเฟกต์เสียง บู๊วว แป่ววว
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(220.00, audioCtx.currentTime); // A3
+                osc.frequency.exponentialRampToValueAtTime(110.00, audioCtx.currentTime + 0.4);
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.4);
+            } else if (type === 'pop') {
+                // เสียงตัวการ์ตูนโผล่
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(300.00, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(600.00, audioCtx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.12);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.12);
+            } else if (type === 'tick') {
+                // เสียงจับเวลาใกล้หมด
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(880.00, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.05);
+            }
+        }
+
+        // เริ่มต้นเกมหลัก
+        function startGame() {
+            score = 0;
+            questionIndex = 0;
+            correctAnswersCount = 0;
+            wrongAnswersCount = 0;
+            isAnswering = false;
+
+            // สุ่มโจทย์ขึ้นมา 10 ข้อจากคลังที่มีอยู่
+            activeQuestions = [...quizBank].sort(() => 0.5 - Math.random()).slice(0, 10);
+
+            // ซ่อน/แสดงหน้าจอ
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('end-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+
+            document.getElementById('score-val').textContent = score;
+
+            loadNextQuestion();
+        }
+
+        // โหลดคำถามถัดไป
+        function loadNextQuestion() {
+            if (questionIndex >= 10) {
+                endGame();
+                return;
+            }
+
+            isAnswering = false;
+            gameTimer = 20;
+            document.getElementById('timer-val').textContent = gameTimer + 's';
+            document.getElementById('timer-box').classList.remove('bg-rose-600', 'animate-pulse');
+            document.getElementById('question-progress').textContent = `ข้อที่ ${questionIndex + 1}/10`;
+
+            const currentQ = activeQuestions[questionIndex];
+            document.getElementById('english-word').textContent = currentQ.word;
+
+            // สุ่มซ้ายขวาของคำตอบ
+            const isLeftCorrect = Math.random() < 0.5;
+            const containerLeft = document.getElementById('text-left-container');
+            const containerRight = document.getElementById('text-right-container');
+
+            // ตั้งค่าพื้นฐานสีเดิมของป้ายคำตอบก่อนโหลดข้อใหม่
+            containerLeft.className = "bg-yellow-100 border-4 border-amber-900 text-amber-950 font-bold px-6 py-2 rounded-2xl shadow-[0_4px_0_#5d4037] text-center w-full mt-2";
+            containerRight.className = "bg-yellow-100 border-4 border-amber-900 text-amber-950 font-bold px-6 py-2 rounded-2xl shadow-[0_4px_0_#5d4037] text-center w-full mt-2";
+
+            if (isLeftCorrect) {
+                document.getElementById('text-left').textContent = currentQ.correct;
+                document.getElementById('text-right').textContent = currentQ.wrong;
+                currentCorrectSide = 'left';
+            } else {
+                document.getElementById('text-left').textContent = currentQ.wrong;
+                document.getElementById('text-right').textContent = currentQ.correct;
+                currentCorrectSide = 'right';
+            }
+
+            // กระต่ายโผล่ขึ้นมาจากหลุมพร้อมส่งเสียง Pop
+            document.getElementById('bunny-left').classList.add('active');
+            document.getElementById('bunny-right').classList.add('active');
+            playSound('pop');
+
+            // รีสตาร์ตเวลาถอยหลัง 20 วินาที
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                gameTimer--;
+                document.getElementById('timer-val').textContent = gameTimer + 's';
+
+                if (gameTimer <= 10) {
+                    document.getElementById('timer-box').classList.add('bg-rose-600', 'animate-pulse');
+                    playSound('tick');
+                }
+
+                if (gameTimer <= 0) {
+                    clearInterval(timerInterval);
+                    handleAnswer('timeout');
+                }
+            }, 1000);
+        }
+
+        // แตะสัมผัส/ตีคำตอบ
+        function handleAnswer(side) {
+            if (isAnswering) return;
+            isAnswering = true;
+            clearInterval(timerInterval);
+
+            const isCorrect = side === currentCorrectSide;
+            const targetLeft = document.getElementById('choice-left');
+            const targetRight = document.getElementById('choice-right');
+            const containerLeft = document.getElementById('text-left-container');
+            const containerRight = document.getElementById('text-right-container');
+
+            // คำนวณพิกัดเพื่อแสดงผลลัพธ์ลอยขึ้น
+            let bounds;
+            if (side === 'left') {
+                bounds = targetLeft.getBoundingClientRect();
+            } else if (side === 'right') {
+                bounds = targetRight.getBoundingClientRect();
+            } else {
+                // กรณี Timeout
+                const mainWord = document.getElementById('english-word');
+                bounds = mainWord.getBoundingClientRect();
+            }
+
+            const floatX = bounds.left + bounds.width / 2;
+            const floatY = bounds.top + bounds.height / 2;
+
+            if (isCorrect) {
+                score += 10;
+                correctAnswersCount++;
+                playSound('correct');
+                showFloatingPoints(floatX, floatY, '+10', 'text-emerald-500');
+
+                // ขยับกระต่ายตัวที่โดนทุบยุบและป้ายเปลี่ยนเป็นสีเขียว
+                if (side === 'left') {
+                    containerLeft.classList.add('bg-emerald-500', 'border-emerald-700', 'text-white');
+                    document.getElementById('bunny-left').classList.add('whack-effect');
+                } else {
+                    containerRight.classList.add('bg-emerald-500', 'border-emerald-700', 'text-white');
+                    document.getElementById('bunny-right').classList.add('whack-effect');
+                }
+            } else {
+                score -= 5;
+                if (score < 0) score = 0;
+                wrongAnswersCount++;
+                playSound('wrong');
+
+                if (side === 'timeout') {
+                    showFloatingPoints(floatX, floatY, 'หมดเวลา! -5', 'text-rose-500');
+                } else {
+                    showFloatingPoints(floatX, floatY, '-5', 'text-rose-500');
+                    if (side === 'left') {
+                        containerLeft.classList.add('bg-rose-500', 'border-rose-700', 'text-white');
+                        document.getElementById('bunny-left').classList.add('whack-effect');
+                    } else {
+                        containerRight.classList.add('bg-rose-500', 'border-rose-700', 'text-white');
+                        document.getElementById('bunny-right').classList.add('whack-effect');
+                    }
+                }
+            }
+
+            document.getElementById('score-val').textContent = score;
+
+            // ค่อยๆ เอากระต่ายกลับหลุมและเริ่มข้อถัดไปหลังจากแสดงคำตอบแล้ว 1.5 วินาที
+            setTimeout(() => {
+                document.getElementById('bunny-left').classList.remove('active', 'whack-effect');
+                document.getElementById('bunny-right').classList.remove('active', 'whack-effect');
+                
+                setTimeout(() => {
+                    questionIndex++;
+                    loadNextQuestion();
+                }, 400);
+            }, 1500);
+        }
+
+        // เอฟเฟกต์แสดงตัวเลขลอยตัวขึ้นสะสมแต้ม
+        function showFloatingPoints(x, y, text, colorClass) {
+            const el = document.createElement('div');
+            el.className = `floating-score font-extrabold ${colorClass}`;
+            el.textContent = text;
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            document.body.appendChild(el);
+
+            setTimeout(() => {
+                el.remove();
+            }, 1200);
+        }
+
+        // ฟังก์ชั่นประมวลผลกรณีทัช/คลิกแทน AR (เพื่อไม่ให้แอปสะดุดหากกล้องมีปัญหา)
+        function triggerFallbackChoice(side) {
+            if (!isAnswering) {
+                handleAnswer(side);
+            }
+        }
+
+        // สิ้นสุดเกม
+        function endGame() {
+            if (timerInterval) clearInterval(timerInterval);
+            
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('end-screen').classList.remove('hidden');
+
+            document.getElementById('end-score-val').textContent = score;
+            document.getElementById('end-correct-count').textContent = `${correctAnswersCount} ครั้ง`;
+            document.getElementById('end-wrong-count').textContent = `${wrongAnswersCount} ครั้ง`;
+
+            // ปรับสารชมเชยตามสเกลคะแนน
+            const congratsTitle = document.getElementById('congrats-title');
+            if (score >= 90) {
+                congratsTitle.textContent = "🏆 อัจฉริยะภาษาอังกฤษ! ทุบเป้าได้สมบูรณ์แบบมาก";
+                congratsTitle.className = "text-2xl mt-2 text-yellow-300 font-bold";
+            } else if (score >= 60) {
+                congratsTitle.textContent = "🌟 ยอดเยี่ยมมากครับ! สำเนียงยอดฟังดีมากๆ";
+                congratsTitle.className = "text-2xl mt-2 text-emerald-200 font-bold";
+            } else {
+                congratsTitle.textContent = "💪 พยายามฝึกฝนเพิ่มเติมอีกหน่อย เก่งขึ้นแน่นอนจ้า!";
+                congratsTitle.className = "text-2xl mt-2 text-orange-200 font-bold";
+            }
+        }
+
+        // =========================================================
+        // โครงสร้างและส่วนประมวลผลตรวจจับมือด้วย MediaPipe Hands AR
+        // =========================================================
+        function onHandResults(results) {
+            // อัปเดตขนาด Canvas ตรวจสอบขนาดพื้นที่เสมอ
+            if (canvasElement.width !== window.innerWidth || canvasElement.height !== window.innerHeight) {
+                canvasElement.width = window.innerWidth;
+                canvasElement.height = window.innerHeight;
+            }
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+            // ตรวจจับลดคูลดาวน์สัมผัส
+            if (handsCooldown > 0) handsCooldown--;
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                handWarning.classList.add('hidden');
+
+                for (const landmarks of results.multiHandLandmarks) {
+                    // Landmark index 8 เป็นตำแหน่งของ ปลายนิ้วชี้
+                    const indexFingerTip = landmarks[8];
+
+                    // คำนวณเป็นพิกัดหน้าจอแบบ Mirror ให้สัมพันธ์กับการทำงาน
+                    const posX = (1 - indexFingerTip.x) * canvasElement.width;
+                    const posY = indexFingerTip.y * canvasElement.height;
+
+                    // วาดค้อนทุบที่ปลายนิ้ว
+                    drawVirtualHammer(canvasCtx, posX, posY);
+
+                    // หากไม่อยู่ระหว่างการประมวลผลคำตอบ ให้ตรวจชน (Collision Detection)
+                    if (!isAnswering && handsCooldown === 0) {
+                        checkARCollision(posX, posY);
+                    }
+                }
+            } else {
+                if (!document.getElementById('game-screen').classList.contains('hidden')) {
+                    handWarning.classList.remove('hidden');
+                }
+            }
+            canvasCtx.restore();
+        }
+
+        // วาดรูปภาพค้อนเสมือนเอียงกระแทก
+        function drawVirtualHammer(ctx, x, y) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(-Math.PI / 6); // เอียงองศาจับถนัด
+
+            // ส่วนหัวค้อน
+            ctx.fillStyle = '#8D6E63';
+            ctx.strokeStyle = '#5D4037';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.roundRect(-30, -20, 60, 35, 8);
+            ctx.fill();
+            ctx.stroke();
+
+            // ลวดลายไม้เพิ่มรายละเอียดความสมจริง
+            ctx.fillStyle = '#A1887F';
+            ctx.beginPath();
+            ctx.roundRect(-22, -15, 44, 25, 4);
+            ctx.fill();
+
+            // ด้ามค้อนไม้ไผ่
+            ctx.fillStyle = '#D7CCC8';
+            ctx.strokeStyle = '#5D4037';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.roundRect(-6, 15, 12, 45, 3);
+            ctx.fill();
+            ctx.stroke();
+
+            // ปลายจุดเล็งสัมผัสที่ยอดค้อน
+            ctx.beginPath();
+            ctx.arc(0, -2, 6, 0, Math.PI * 2);
+            ctx.fillStyle = '#FF5722';
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        // ระบบจับพิกัดการทุบชนกับแผงป้าย (Collision Detection)
+        function checkARCollision(x, y) {
+            const leftTarget = document.getElementById('choice-left');
+            const rightTarget = document.getElementById('choice-right');
+
+            if (!leftTarget || !rightTarget) return;
+
+            const rectLeft = leftTarget.getBoundingClientRect();
+            const rectRight = rightTarget.getBoundingClientRect();
+
+            // ตรวจสอบพิกัดชี้ไปทุบบนขอบเขตป้ายซ้าย
+            if (x >= rectLeft.left && x <= rectLeft.right &&
+                y >= rectLeft.top && y <= rectLeft.bottom) {
+                handsCooldown = 30; // คูลดาวน์การชน 1 วินาทีเพื่อป้องกันเบิ้ล
+                handleAnswer('left');
+            }
+            // ตรวจสอบพิกัดชี้ไปทุบบนขอบเขตป้ายขวา
+            else if (x >= rectRight.left && x <= rectRight.right &&
+                     y >= rectRight.top && y <= rectRight.bottom) {
+                handsCooldown = 30;
+                handleAnswer('right');
+            }
+        }
+
+        // ตั้งค่าอุปกรณ์การเชื่อมต่อและวิดีโอ AR
+        async function setupARCamera() {
+            handsDetector = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+
+            // ตรวจสอบแบบเบาเพื่อป้องกันกระตุกบนอุปกรณ์ระดับล่าง
+            handsDetector.setOptions({
+                modelComplexity: 0,
+                maxNumHands: 2,
+                minDetectionConfidence: 0.55,
+                minTrackingConfidence: 0.55
+            });
+
+            handsDetector.onResults(onHandResults);
+
+            cameraStream = new Camera(videoElement, {
+                onFrame: async () => {
+                    await handsDetector.send({ image: videoElement });
+                },
+                width: 640,
+                height: 480
+            });
+
+            try {
+                await cameraStream.start();
+                console.log("กล้องอัจฉริยะ AR พร้อมใช้งาน!");
+            } catch (err) {
+                console.warn("ไม่สามารถเรียกใช้งานกล้องได้ แต่ระบบยังทำงานได้ด้วยการกดจอปกติ", err);
+                videoElement.style.opacity = "0.7"; // เร่งสีพื้นหลังเพื่อแสดงผลชัดเจน
+            }
+        }
+
+        // ลงทะเบียน Event ปุ่มเริ่มเล่นใหม่
+        document.getElementById('btn-start').addEventListener('click', startGame);
+        document.getElementById('btn-restart').addEventListener('click', startGame);
+
+        // ปรับขนาดหน้าจอเมื่อมีการปรับขนาดเบราว์เซอร์
+        window.addEventListener('resize', () => {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+        });
+
+        // เปิดระบบตรวจกล้องตั้งแต่โหลดหน้าเว็บ
+        window.onload = () => {
+            setupARCamera();
+        };
+    </script>
+</body>
+</html>
